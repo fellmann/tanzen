@@ -23,7 +23,7 @@ export function calculateIncompleteMajority(marks: FinalMarks) {
     if (competitorSet[c]) {
       for (let j = 0; j < judgement.judges; j++) {
         const mark = judgement.marks[c]?.[j] || 0;
-        markCount[mark]++;
+        markCount[mark]!!++;
       }
       setCount++;
     }
@@ -56,7 +56,7 @@ export function calculateIncompleteMajority(marks: FinalMarks) {
           let markRow = judgement.marks[sortedOnes[i] || 0];
           const mark = missingMarks.pop() || 0;
           if (markRow) markRow[j] = mark;
-          sums[sortedOnes[i] || 0] += mark;
+          sums[sortedOnes[i] || 0]!! += mark;
         }
         sortedOnes = sortedOnes.sort((a, b) => {
           return -(sums[a] || 0) + (sums[b] || 0);

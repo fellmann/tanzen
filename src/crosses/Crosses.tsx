@@ -131,7 +131,7 @@ const renderCustomizedLabel = (i: number) => (props: LabelProps) => {
   const { x, y, width, height, offset } = props;
   const radius = 10;
 
-  return height!! < 15 ? null : (
+  return (height as number) < 15 ? null : (
     <g>
       <text
         x={(x as number) + (width as number) / 2}

@@ -10,7 +10,8 @@ import { FinalMarks, Place, ResultTable } from "./JudgeTypes";
 export function calculateMajority(
   judgement: FinalMarks,
   onlyFor?: number[],
-  place?: number
+  place?: number,
+  onlyFirst?: boolean
 ) {
   const majority = Math.floor(judgement.judges / 2) + 1;
 
@@ -26,8 +27,8 @@ export function calculateMajority(
       const mark = judgement.marks[c]?.[j] ?? 0;
       if (mark > 0)
         for (let m = mark; m <= judgement.competitors; m++) {
-          countMajority[m]++;
-          countSums[m] += mark;
+          countMajority[m]!!++;
+          countSums[m]!! += mark;
         }
     }
     competitorValues[c] = { majority: countMajority, sum: countSums, index: c };
@@ -85,6 +86,7 @@ export function calculateMajority(
         remaining = remaining.filter((i) => i != c.index);
       }
       lookingFor += group.length;
+      if (onlyFirst) return { places, table };
     }
 
     column++;
@@ -131,10 +133,10 @@ export function calculateSkating(
     for (let c = 0; c < competitors; c++) {
       const place = getPlaceValue(dance.places[c]);
       table[c]!![d] = place.toString();
-      sum[c] += place;
+      sum[c]!! += place;
       for (let m = competitors; m >= place; m--) {
-        placeCount[c]!![m]++;
-        placeSum[c]!![m] += place;
+        placeCount[c]!![m]!!++;
+        placeSum[c]!![m]!! += place;
       }
     }
   }
@@ -155,81 +157,87 @@ export function calculateSkating(
       table[c]!![dances.length + 1] = getPlaceValue(places[c]).toString();
       place++;
     } else {
-      let remaining = group;
       const tableCol = arrayWithZeros(competitors).map(() => dances.length + 1);
-      for (const c of remaining) {
+      for (const c of group) {
         table[c]!![dances.length + 1] = "punktgleich für " + place + ".";
       }
-      while (remaining.length > 0) {
-        const byCount = sortAndGroupSame(remaining, (a, b) => {
-          return placeCount[b]!![place]!! - placeCount[a]!![place]!!;
-        })[0]!!;
+      // Vergibt die nächsten Plätze an genau diese punktgleichen Paare
+      const resolveTie = (tied: number[]) => {
+        let remaining = tied;
+        while (remaining.length > 0) {
+          const byCount = sortAndGroupSame(remaining, (a, b) => {
+            return placeCount[b]!![place]!! - placeCount[a]!![place]!!;
+          })[0]!!;
 
-        const firstBySum = sortAndGroupSame(byCount, (a, b) => {
-          return placeSum[a]!![place]!! - placeSum[b]!![place]!!;
-        })[0]!!;
+          const firstBySum = sortAndGroupSame(byCount, (a, b) => {
+            return placeSum[a]!![place]!! - placeSum[b]!![place]!!;
+          })[0]!!;
 
-        if (firstBySum.length == 1) {
-          const c = firstBySum[0]!!;
-          places[c] = exactPlace(place);
-          table[c]!![tableCol[c]!! + 1] = getPlaceValue(places[c]).toString();
+          if (firstBySum.length == 1) {
+            const c = firstBySum[0]!!;
+            places[c] = exactPlace(place);
+            table[c]!![tableCol[c]!! + 1] = getPlaceValue(places[c]).toString();
 
-          remaining = remaining.filter((i) => i != c);
-          place++;
-        } else {
-          for (const c of firstBySum) {
-            table[c]!![tableCol[c]!! + 1] = "punktgleich für " + place + ".";
-          }
-          const skating11Result = calculateMajority(
-            skatingJudgement,
-            firstBySum,
-            place
-          );
-
-          for (let row = 0; row < skating11Result.table.length; row++) {
-            for (
-              let col = 0;
-              col < skating11Result.table[row]!!.length;
-              col++
-            ) {
-              const n = skating11Result.table[row]!![col]!!;
-              const o = skatingTable[row]?.[col] || "";
-              skating11Result.table[row]!![col] = n > o ? n : o;
+            remaining = remaining.filter((i) => i != c);
+            place++;
+          } else {
+            for (const c of firstBySum) {
+              table[c]!![tableCol[c]!! + 1] = "punktgleich für " + place + ".";
             }
-          }
-          skatingTable = skating11Result.table;
+            const rule11 = calculateMajority(
+              skatingJudgement,
+              firstBySum,
+              place,
+              true
+            );
+            const winners = firstBySum.filter((c) => rule11.places[c]);
 
-          const rule11 = sortAndGroupSame(
-            firstBySum,
-            (a, b) =>
-              getPlaceValue(skating11Result.places[a]!!) -
-              getPlaceValue(skating11Result.places[b]!!)
-          );
+            // Die Skatingtabelle wird nur bis zu der Spalte ausgefüllt, in der
+            // die Entscheidung fällt (TSO Beispiele N und P)
+            const lastColumn = Math.max(
+              ...winners.map((c) =>
+                rule11.table[c]!!.reduce(
+                  (last, value, col) => (value === undefined ? last : col),
+                  0
+                )
+              )
+            );
+            skatingTable = rule11.table.map((row, r) =>
+              row.map((value, col) => {
+                const n = (col <= lastColumn && value) || "";
+                const o = skatingTable[r]?.[col] || "";
+                return n > o ? n : o;
+              })
+            );
 
-          for (let i = 0; i < rule11.length; i++) {
-            const rule11Winner = rule11[i]!!;
-            if (i > 0 && (rule11.length > 2 || rule11Winner.length > 1)) {
-              for (const c of rule11Winner) {
-                tableCol[c] += 2;
+            const assign = (pairs: number[]) => {
+              for (const c of pairs) {
+                places[c] = { from: place, to: place + pairs.length - 1 };
+                skatingPlaces[c] = places[c]!!;
+                table[c]!![tableCol[c]!! + 2] = getPlaceValue(
+                  places[c]
+                ).toString();
               }
-              continue;
-            }
+              place += pairs.length;
+            };
+            assign(winners);
 
-            for (const c of rule11Winner) {
-              places[c] = {
-                from: place,
-                to: place + rule11Winner.length - 1,
-              };
-              skatingPlaces[c] = skating11Result.places[c]!!;
-              table[c]!![tableCol[c]!! + 2] = getPlaceValue(
-                places[c]
-              ).toString();
-              remaining = remaining.filter((i) => i != c);
+            const rest = firstBySum.filter((c) => !winners.includes(c));
+            if (rest.length == 1) {
+              assign(rest);
+            } else if (rest.length) {
+              for (const c of rest) {
+                tableCol[c]!! += 2;
+              }
+              // Die übrigen Paare aus Regel 11 stehen vor allen, die schon
+              // nach Regel 10 schlechter waren (TSO Beispiel N)
+              resolveTie(rest);
             }
-            place += rule11Winner.length;
+            remaining = remaining.filter((c) => !firstBySum.includes(c));
           }
         }
-      }
+      };
+      resolveTie(group);
     }
   }
 
